@@ -1,0 +1,4 @@
+-r requirements.txt
+Flask-Admin==2.2.1
+Flask-Babel==4.0.0
+WTForms==3.2.2
