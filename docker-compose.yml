@@ -22,6 +22,9 @@ services:
         INFO: ${INFO:-true}
     image: sadikoi-api:latest
     container_name: sadikoi-api
+    # Docker's default bridge (docker0), like the former `docker run`: the two containers don't talk to each
+    # other, and a dedicated network can't be created here (all predefined address pools are used).
+    network_mode: bridge
     ports:
       # Apache (deploy/apache-sadikoi.conf) proxies sadikoi.missclick.net to this port.
       - "8082:8082"
@@ -36,6 +39,7 @@ services:
         INFO: ${INFO:-true}
     image: sadikoi-admin:latest
     container_name: sadikoi-admin
+    network_mode: bridge
     ports:
       # Published on ONE host address only. server_sadikoi.sh sets it to the server's LAN address
       # (reachable through the VPN); never 0.0.0.0, and never proxied by Apache.

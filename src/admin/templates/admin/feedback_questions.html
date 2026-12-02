@@ -1,0 +1,92 @@
+{% extends 'admin/master.html' %}
+{% from 'admin/_cells.html' import rate, split, likes_dislikes, question_link %}
+
+{% block page_title %}
+  <h1 class="sk-page-title"><span class="fa fa-list"></span> {{ tr('Questions and their ratings') }}</h1>
+{% endblock %}
+
+{% macro sort_link(key, label, align='') -%}
+  {%- set active = sort == key -%}
+  {%- set params = dict(args.items()) -%}
+  {%- set _ = params.update({'sort': key, 'order': 'asc' if active and desc else 'desc', 'page': 1}) -%}
+  <th class="{{ align }}"><a href="{{ url_for('question_feedback.questions_view', **params) }}" class="{{ 'active' if active }}">
+    {{ label }}{% if active %} <span class="fa fa-caret-{{ 'down' if desc else 'up' }}"></span>{% endif %}</a></th>
+{%- endmacro %}
+
+{% block body %}
+  <p class="small"><a href="{{ url_for('question_feedback.index') }}"><span class="fa fa-arrow-left"></span> {{ tr('Statistics') }}</a></p>
+  <div class="card sk-panel">
+    <form class="sk-filters" method="GET">
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <input type="hidden" name="order" value="{{ 'desc' if desc else 'asc' }}">
+      <input class="form-control form-control-sm" type="search" name="q" value="{{ search or '' }}"
+             placeholder="{{ tr('Text or #ID') }}" aria-label="{{ tr('Search') }}">
+      <select class="form-control form-control-sm" name="rated" aria-label="{{ tr('Questions') }}">
+        <option value="rated" {{ 'selected' if rated == 'rated' }}>{{ tr('Rated') }}</option>
+        <option value="unrated" {{ 'selected' if rated == 'unrated' }}>{{ tr('Served, never rated') }}</option>
+        <option value="all" {{ 'selected' if rated == 'all' }}>{{ tr('Whole pool') }}</option>
+      </select>
+      <select class="form-control form-control-sm" name="theme" aria-label="{{ tr('Theme') }}">
+        <option value="">{{ tr('All themes') }}</option>
+        {% for theme_id, label in themes %}<option value="{{ theme_id }}" {{ 'selected' if theme == theme_id }}>{{ label }}</option>{% endfor %}
+      </select>
+      <select class="form-control form-control-sm" name="type" aria-label="{{ tr('Type') }}">
+        <option value="">{{ tr('All types') }}</option>
+        {% for t in types %}<option value="{{ t }}" {{ 'selected' if qtype == t }}>{{ t }}</option>{% endfor %}
+      </select>
+      <label class="small mb-0">{{ tr('Min. opinions') }}
+        <input class="form-control form-control-sm d-inline-block" style="width: 4.5rem" type="number" min="1" name="min" value="{{ min_opinions }}"></label>
+      <button class="btn btn-primary btn-sm" type="submit">{{ tr('Filter') }}</button>
+      <a class="btn btn-link btn-sm" href="{{ url_for('question_feedback.questions_view') }}">{{ tr('Reset') }}</a>
+      <span class="ml-auto small text-muted">{{ tr('{count} question(s)', count=count) }}</span>
+    </form>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover sk-table">
+        <thead><tr>
+          {{ sort_link('id', '#') }}
+          <th>{{ tr('Question') }}</th>
+          {{ sort_link('theme', tr('Theme')) }}
+          <th>{{ tr('Type') }}</th>
+          {{ sort_link('served', tr('Served'), 'text-right') }}
+          {{ sort_link('total', tr('Opinions'), 'text-right') }}
+          {{ sort_link('likes', '👍', 'text-right') }}
+          {{ sort_link('dislikes', '👎', 'text-right') }}
+          <th></th>
+          {{ sort_link('rate', tr('Satisfaction'), 'text-right') }}
+          {{ sort_link('score', tr('Score'), 'text-right') }}
+          {{ sort_link('participation', tr('Participation'), 'text-right') }}
+        </tr></thead>
+        <tbody>
+          {% for q in rows %}
+            <tr>
+              <td class="sk-mono text-muted">{{ q.question_id }}</td>
+              <td class="sk-qtext">{{ question_link(q.question_id, q.text) }}{% if not q.in_pool %} <span class="badge badge-secondary">{{ tr('out of the pool') }}</span>{% endif %}</td>
+              <td>{{ q.theme_label }}</td>
+              <td class="small">{{ q.type or '—' }}</td>
+              <td class="text-right sk-num">{{ q.served }}</td>
+              <td class="text-right sk-num">{{ q.total }}</td>
+              <td class="text-right sk-num text-success">{{ q.likes }}</td>
+              <td class="text-right sk-num text-danger">{{ q.dislikes }}</td>
+              <td>{{ split(q.likes, q.dislikes) }}</td>
+              <td class="text-right">{{ rate(q.rate) }}</td>
+              <td class="text-right sk-num" title="{{ tr('Lower bound of the 95 % confidence interval of the like rate') }}">{{ q.score if q.total else '—' }}</td>
+              <td class="text-right sk-num">{{ '—' if q.participation is none else q.participation ~ ' %' }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="12" class="text-muted">{{ tr('No question matches.') }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pages > 1 %}
+      <nav class="p-2" aria-label="{{ tr('Pages') }}">
+        <ul class="pagination pagination-sm mb-0 flex-wrap">
+          {% for p in range(1, pages + 1) %}
+            {% set params = dict(args.items()) %}{% set _ = params.update({'page': p}) %}
+            <li class="page-item {{ 'active' if p == page }}"><a class="page-link" href="{{ url_for('question_feedback.questions_view', **params) }}">{{ p }}</a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+    {% endif %}
+  </div>
+{% endblock %}

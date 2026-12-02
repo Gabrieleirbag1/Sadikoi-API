@@ -28,5 +28,16 @@ def user_cell(user: UserModel | None) -> Markup:
     return cell('user_cell', user)
 
 
+def uid_cell(user_id: int | None) -> Markup:
+    """A user ID, with the user popup on hover."""
+    return cell('uid', user_id)
+
+
+def parse_user_id(text: str | None) -> int | None:
+    """'123', ' #123 ' -> 123; anything else -> None."""
+    text = (text or '').strip().lstrip('#').strip()
+    return int(text) if text.isdigit() and len(text) <= 18 else None
+
+
 def current_url() -> str:
     return request.full_path.rstrip('?')

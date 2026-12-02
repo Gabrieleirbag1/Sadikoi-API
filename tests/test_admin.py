@@ -4,10 +4,11 @@ import sys
 
 import pytest
 
-from admin import create_admin_app, stats
+from admin import create_admin_app, feedback_stats, stats
 from admin import __main__ as admin_main
 from admin.auth import load_admin_secret
 from admin.views.database import DATABASE_MODELS
+from admin.views.question_feedback import opinions_url
 from db import db
 from models import BugReportModel, GroupModel, SuggestionModel, UserModel
 from tests import factories
@@ -395,3 +396,158 @@ class TestEntrypoint:
         admin_main.main()
         assert calls[0][0]["SQLALCHEMY_DATABASE_URI"].endswith("local.db")
         assert calls[0][1]["host"] == "127.0.0.1" and calls[0][1]["port"] == 9000
+
+
+@pytest.fixture
+def rated(world, ctx):
+    """Question 1 ("Who is the funniest?") served in both groups: 2 likes + 1 dislike.
+    Question 2 ("Write a joke", written answer): 2 dislikes.
+    Question 42 (out of the pool): served with one vote and no opinion."""
+    with ctx():
+        funny = factories.make_question(world.group, question_id=1)
+        funny_other = factories.make_question(world.other_group, question_id=1, days_ago=3)
+        joke = factories.make_question(world.group, question_id=2, days_ago=1, theme="style", can_write=True)
+        unrated = factories.make_question(world.group, question_id=42, days_ago=2)
+        for question, voters in ((funny, [world.admin, world.member]), (funny_other, [world.other]),
+                                 (joke, [world.admin, world.member]), (unrated, [world.admin])):
+            for voter in voters:
+                factories.make_vote(question, voter, [voter])
+        factories.make_question_feedback(funny, world.admin, liked=True)
+        factories.make_question_feedback(funny, world.member, liked=True)
+        factories.make_question_feedback(funny_other, world.other, liked=False)
+        factories.make_question_feedback(joke, world.admin, liked=False)
+        factories.make_question_feedback(joke, world.member, liked=False)
+    return world
+
+
+class TestQuestionFeedback:
+    def test_overview(self, rated, admin_app):
+        with admin_app.test_request_context(headers={"Accept-Language": "en"}):
+            data = feedback_stats.overview()
+        k = data["kpis"]
+        assert (k["total"], k["likes"], k["dislikes"], k["rate"]) == (5, 2, 3, 40.0)
+        assert (k["raters"], k["voters"], k["raters_share"]) == (3, 3, 100.0)
+        assert (k["served"], k["votes"], k["participation"]) == (4, 6, 83.3)
+        assert (k["questions_rated"], k["questions_served"], k["per_question"]) == (2, 3, 2.5)
+        assert k["last_7"].total == 5 and sum(t.total for _, t in data["weeks"]) == 5
+        # Only q1 has the minimum number of opinions to be ranked.
+        assert [q["question_id"] for q in data["best"]] == [1] and data["best"][0]["text"] == "Who is the funniest?"
+        assert [q["question_id"] for q in data["most_rated"]] == [1, 2]
+        assert [(q["question_id"], q["served"]) for q in data["unrated"]] == [(42, 1)] and data["unrated_count"] == 1
+        themes = {row["id"]: (row["likes"], row["dislikes"], row["served"], row["votes"]) for row in data["themes"]}
+        assert themes == {"connerie": (2, 1, 3, 4), "style": (0, 2, 1, 2)}
+        assert {row["id"]: row["total"] for row in data["formats"]} == {"single": 3, "written": 2}
+        assert {row["id"]: (row["likes"], row["dislikes"]) for row in data["groups"]} == {
+            rated.group.id: (2, 2), rated.other_group.id: (0, 1)}
+        assert data["raters"][0]["user"].username in {"admin", "member"} and data["raters"][0]["total"] == 2
+        assert sum(data["weekdays"]) == sum(data["hours"]) == 5
+
+    def test_wilson_score_prefers_more_evidence(self):
+        many, single = feedback_stats.Tally(likes=9, dislikes=1), feedback_stats.Tally(likes=1)
+        assert many.score > single.score > 0
+        assert feedback_stats.Tally().score == 0 and feedback_stats.Tally().rate is None
+
+    def test_question_table(self, rated, admin_app):
+        with admin_app.test_request_context(headers={"Accept-Language": "en"}):
+            table = feedback_stats.question_table
+            assert [q["question_id"] for q in table(sort="dislikes")] == [2, 1]
+            assert [q["question_id"] for q in table(sort="rate", desc=False)] == [2, 1]
+            assert [q["question_id"] for q in table(min_opinions=3)] == [1]
+            assert [q["question_id"] for q in table(theme="style")] == [2]
+            assert [q["question_id"] for q in table(search="joke")] == [2]
+            assert [q["question_id"] for q in table(search="blague")] == [2]  # any language
+            assert [q["question_id"] for q in table(search="#1")] == [1]
+            assert [q["question_id"] for q in table(rated="unrated")] == [42]
+            assert sorted(q["question_id"] for q in table(rated="all")) == [1, 2, 42]
+
+    def test_question_detail(self, rated, admin_app):
+        with admin_app.test_request_context():
+            detail = feedback_stats.question_detail(1)
+        assert (detail["likes"], detail["dislikes"], detail["served"], detail["votes"]) == (2, 1, 2, 3)
+        assert len(detail["served_list"]) == 2 and len(detail["opinions"]) == 3
+        assert {row["id"]: row["total"] for row in detail["groups"]} == {rated.group.id: 2, rated.other_group.id: 1}
+
+    @pytest.mark.parametrize("url", [
+        "/admin/question-feedback/", "/admin/question-feedback/questions/",
+        "/admin/question-feedback/questions/?rated=all&sort=score&order=asc&theme=style&type=%3F&min=x&page=9",
+        "/admin/question-feedback/questions/?rated=unrated&q=%2342", "/admin/question-feedback/question/1/",
+        "/admin/question-feedback/question/42/", "/admin/question-feedback/opinions/",
+    ])
+    def test_pages(self, admin, rated, url):
+        response = admin.get(url)
+        assert response.status_code == 200
+        assert "Avis sur les questions" in response.text  # menu
+
+    def test_stats_page_content(self, admin, rated):
+        page = admin.get("/admin/question-feedback/").text
+        assert "Qui est le plus drôle ?" in page and "Les mieux notées" in page and "40.0 %" in page
+        assert f'data-uid="{rated.admin.id}"' in page
+
+    def test_unknown_question(self, admin, rated):
+        assert admin.get("/admin/question-feedback/question/999/").status_code == 404
+
+    def test_requires_the_secret(self, anon_admin):
+        for url in ("/admin/question-feedback/", "/admin/question-feedback/opinions/", "/admin/question-feedback/question/1/"):
+            assert anon_admin.get(url).status_code == 302
+
+    def test_opinions_filtered_by_user_and_question(self, admin, rated, admin_app):
+        with admin_app.test_request_context():
+            by_member = opinions_url(user_id=rated.member.id)
+            by_question = opinions_url(question_id=2)
+        page = admin.get(by_member).text
+        assert page.count('<td class="col-liked">') == 2
+        assert page.count(f'data-uid="{rated.member.id}"') == 2 and f'data-uid="{rated.other.id}"' not in page
+        assert admin.get(by_question).text.count('<td class="col-liked">') == 2
+
+
+class TestUserIds:
+    def test_card(self, admin, rated, ctx):
+        with ctx():
+            factories.make_message(rated.group, rated.member)
+            factories.make_suggestion(rated.member)
+        card = admin.get(f"/admin/users/card/{rated.member.id}/")
+        assert card.status_code == 200
+        text = card.text
+        assert "member" in text and f"#{rated.member.id}" in text and "member@example.com" in text
+        assert "Team" in text  # current group
+        assert "👍 1" in text and "👎 1" in text and "1</b> messages" in text
+
+    def test_unknown_card(self, admin):
+        response = admin.get("/admin/users/card/123/")
+        assert response.status_code == 404 and "#123" in response.text
+
+    def test_card_requires_the_secret(self, anon_admin, world):
+        assert anon_admin.get(f"/admin/users/card/{world.member.id}/").status_code == 302
+
+    @pytest.mark.parametrize("query", ["{id}", "%23{id}", "+{id}+"])
+    def test_find_by_id(self, admin, world, query):
+        response = admin.get("/admin/users/find/?id=" + query.format(id=world.member.id))
+        assert response.headers["Location"] == f"/admin/users/details/?id={world.member.id}"
+
+    @pytest.mark.parametrize("query", ["999", "abc", ""])
+    def test_find_unknown(self, admin, world, query):
+        response = admin.get(f"/admin/users/find/?id={query}")
+        assert response.headers["Location"] == "/admin/users/"
+        assert "Aucun utilisateur" in admin.get("/admin/users/").text
+
+    def test_search_by_exact_id(self, admin, world):
+        page = admin.get(f"/admin/users/?search={world.member.id}").text
+        assert world.member.email in page and world.admin.email not in page
+        assert world.admin.email in admin.get("/admin/users/?search=admin").text
+
+    def test_ids_everywhere(self, admin, rated, ctx):
+        with ctx():
+            factories.make_suggestion(rated.member)
+            factories.make_bug_report(rated.admin)
+        for url, user in (("/admin/users/", rated.member), ("/admin/suggestions/", rated.member),
+                          ("/admin/bugs/", rated.admin), ("/admin/", rated.admin),
+                          ("/admin/db/question_vote/", rated.member), ("/admin/db/group_user/", rated.member),
+                          ("/admin/db/users/", rated.member), (f"/admin/users/details/?id={rated.member.id}", rated.member)):
+            assert f'class="sk-uid" href="/admin/users/details/?id={user.id}" data-uid="{user.id}"' in admin.get(url).text, url
+
+    def test_popup_assets(self, admin, admin_app):
+        page = admin.get("/admin/").text
+        assert 'name="sk-user-card" content="/admin/users/card/0/"' in page and "admin.js" in page
+        assert 'action="/admin/users/find/"' in page
+        assert "sk-user-card" not in admin_app.test_client().get("/admin/login/").text
+        assert admin.get("/static/admin.js").status_code == 200

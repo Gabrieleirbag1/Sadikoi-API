@@ -122,3 +122,40 @@ def question_ratings(limit: int = 5) -> tuple[list[dict], list[dict]]:
     most_liked = sorted((r for r in rows if r["likes"]), key=lambda r: (-r["likes"], r["dislikes"], r["question_id"]))
     most_disliked = sorted((r for r in rows if r["dislikes"]), key=lambda r: (-r["dislikes"], r["likes"], r["question_id"]))
     return most_liked[:limit], most_disliked[:limit]
+
+
+def user_card(user_id: int) -> dict | None:
+    """What the user popup shows: identity, activity and moderation counters. None if the id is unknown."""
+    from models import (  # noqa: PLC0415 (only used here)
+        BugReportModel as Bug, GroupUser as Membership, PushTokenModel, QuestionFeedbackModel as Feedback,
+        QuestionVoteTarget, UserBlockModel, UserSecurity,
+    )
+    user = db.session.get(UserModel, user_id)
+    if user is None:
+        return None
+    groups = (db.session.query(GroupModel, Membership.role)
+              .join(Membership, Membership.group_id == GroupModel.id)
+              .filter(Membership.user_id == user_id, Membership.left_at.is_(None), GroupModel.deleted.is_(False))
+              .order_by(GroupModel.name).all())
+    likes = count(Feedback, Feedback.user_id == user_id, Feedback.liked.is_(True))
+    dislikes = count(Feedback, Feedback.user_id == user_id, Feedback.liked.is_(False))
+    return {
+        "user": user,
+        "groups": groups,
+        "groups_left": count(Membership, Membership.user_id == user_id, Membership.left_at.isnot(None)),
+        "last_login": db.session.query(func.max(UserSecurity.last_login)).filter(UserSecurity.user_id == user_id).scalar(),
+        "devices": count(UserSecurity, UserSecurity.user_id == user_id),
+        "push_tokens": count(PushTokenModel, PushTokenModel.user_id == user_id),
+        "messages": count(ChatMessageModel, ChatMessageModel.user_id == user_id),
+        "last_message": db.session.query(func.max(ChatMessageModel.timestamp)).filter(ChatMessageModel.user_id == user_id).scalar(),
+        "votes_cast": count(QuestionVote, QuestionVote.voterUser_id == user_id),
+        "votes_received": count(QuestionVoteTarget, QuestionVoteTarget.votedUser_id == user_id),
+        "likes": likes,
+        "dislikes": dislikes,
+        "suggestions": count(SuggestionModel, SuggestionModel.user_id == user_id),
+        "bugs": count(Bug, Bug.user_id == user_id),
+        "reports_received": count(ReportUserModel, ReportUserModel.reported_id == user_id),
+        "reports_made": count(ReportUserModel, ReportUserModel.reporter_id == user_id),
+        "blocks_received": count(UserBlockModel, UserBlockModel.blocked_id == user_id),
+        "blocks_made": count(UserBlockModel, UserBlockModel.blocker_id == user_id),
+    }

@@ -7,17 +7,33 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# A user id anywhere in the admin: hovering (or focusing) it opens the user popup (static/admin.js). #}
+{% macro uid(user_id) -%}
+  {%- if user_id is not none -%}
+    <a class="sk-uid" href="{{ url_for('users.details_view', id=user_id) }}" data-uid="{{ user_id }}">#{{ user_id }}</a>
+  {%- endif -%}
+{%- endmacro %}
+
 {% macro user_cell(user) -%}
   {%- if user -%}
-    <a class="sk-user" href="{{ url_for('users.details_view', id=user.id) }}">
-      {{ avatar(user) }}
+    <span class="sk-user">
+      <a href="{{ url_for('users.details_view', id=user.id) }}" class="sk-user-avatar" tabindex="-1">{{ avatar(user) }}</a>
       <span class="sk-user-text">
-        <span class="sk-user-name">{{ user.username }}{% if user.deleted %} <span class="badge badge-secondary">{{ tr('disabled') }}</span>{% endif %}</span>
-        <span class="sk-user-meta">{{ user.email }} · #{{ user.id }}</span>
+        <a class="sk-user-name" href="{{ url_for('users.details_view', id=user.id) }}">{{ user.username }}</a>
+        {%- if user.deleted %} <span class="badge badge-secondary">{{ tr('disabled') }}</span>{% endif %}
+        <span class="sk-user-meta">{{ uid(user.id) }} · {{ user.email }}</span>
       </span>
-    </a>
+    </span>
   {%- else -%}
     <span class="text-muted">{{ tr('Deleted user') }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro opinion(liked) -%}
+  {%- if liked -%}
+    <span class="badge badge-pill badge-success">👍 {{ tr('Like') }}</span>
+  {%- else -%}
+    <span class="badge badge-pill badge-danger">👎 {{ tr('Dislike') }}</span>
   {%- endif -%}
 {%- endmacro %}
 
@@ -49,4 +65,40 @@
 
 {% macro multiline(text) -%}
   <div class="sk-multiline">{{ text }}</div>
+{%- endmacro %}
+
+{% macro question_link(question_id, text) -%}
+  <a href="{{ url_for('question_feedback.question_view', question_id=question_id) }}">
+    <span class="text-muted sk-mono">#{{ question_id }}</span> {{ text }}</a>
+{%- endmacro %}
+
+{% macro group_link(group) -%}
+  {%- if group -%}
+    <a href="{{ url_for('db_groups.details_view', id=group.id) }}">{{ group.name }}</a>
+    <span class="text-muted sk-mono">#{{ group.id }}</span>
+    {%- if group.deleted %} <span class="badge badge-secondary">{{ tr('deleted') }}</span>{% endif %}
+  {%- else -%}
+    <span class="text-muted">—</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# Like rate in %, coloured: green from 70 %, red under 40 %. #}
+{% macro rate(value) -%}
+  {%- if value is none -%}
+    <span class="text-muted">—</span>
+  {%- else -%}
+    <span class="sk-num {{ 'sk-rate-good' if value >= 70 else ('sk-rate-bad' if value < 40 else 'sk-rate-mid') }}">{{ value }} %</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro split(likes, dislikes) -%}
+  {%- set total = likes + dislikes -%}
+  <div class="sk-split" title="👍 {{ likes }} · 👎 {{ dislikes }}">
+    <span style="width: {{ (100 * likes / total) | round(1) if total else 0 }}%"></span>
+    <span style="width: {{ (100 * dislikes / total) | round(1) if total else 0 }}%"></span>
+  </div>
+{%- endmacro %}
+
+{% macro likes_dislikes(likes, dislikes) -%}
+  <span class="sk-num"><span class="text-success">👍 {{ likes }}</span> · <span class="text-danger">👎 {{ dislikes }}</span></span>
 {%- endmacro %}
