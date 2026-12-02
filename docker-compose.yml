@@ -1,0 +1,43 @@
+# Production: the API (public, behind Apache) and the admin interface (LAN / VPN only), in two containers.
+# Start it with ./server_sadikoi.sh, which also mounts the secret files that exist on the host
+# (a generated override file) and writes the logs to logs/.
+#
+# Volumes (bind mounts, kept on the host):
+#   instance/    -> /app/instance     SQLite database, shared by both containers
+#   src/uploads/ -> /app/src/uploads  profile pictures (the admin displays them)
+
+name: sadikoi
+
+x-volumes: &data-volumes
+  - ${HOST_INSTANCE_DIR:-./instance}:/app/instance
+  - ${HOST_UPLOADS_DIR:-./src/uploads}:/app/src/uploads
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DEBUG: ${DEBUG:-false}
+        INFO: ${INFO:-true}
+    image: sadikoi-api:latest
+    container_name: sadikoi-api
+    ports:
+      # Apache (deploy/apache-sadikoi.conf) proxies sadikoi.missclick.net to this port.
+      - "8082:8082"
+    volumes: *data-volumes
+
+  admin:
+    build:
+      context: .
+      dockerfile: src/admin/Dockerfile
+      args:
+        DEBUG: ${DEBUG:-false}
+        INFO: ${INFO:-true}
+    image: sadikoi-admin:latest
+    container_name: sadikoi-admin
+    ports:
+      # Published on ONE host address only. server_sadikoi.sh sets it to the server's LAN address
+      # (reachable through the VPN); never 0.0.0.0, and never proxied by Apache.
+      - "${ADMIN_BIND_IP:-127.0.0.1}:${ADMIN_PORT:-8090}:8090"
+    volumes: *data-volumes
