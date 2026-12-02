@@ -1,0 +1,241 @@
+{% extends 'admin/master.html' %}
+{% from 'admin/_cells.html' import user_cell, group_link, rate, split, likes_dislikes, question_link %}
+
+{% macro kpi(label, value, sub=None, url=None, tone='primary') -%}
+  <a class="sk-kpi sk-kpi-{{ tone }}" {% if url %}href="{{ url }}"{% endif %}>
+    <span class="sk-kpi-label">{{ label }}</span>
+    <span class="sk-kpi-value">{{ value }}</span>
+    {% if sub %}<span class="sk-kpi-sub">{{ sub }}</span>{% endif %}
+  </a>
+{%- endmacro %}
+
+{% macro pct(value) %}{{ '—' if value is none else value ~ ' %' }}{% endmacro %}
+
+{% macro question_list(rows, icon, title, empty, metric='score', url=None) -%}
+  <div class="card sk-panel">
+    <div class="card-header"><span class="fa {{ icon }}"></span> {{ title }}
+      {% if url %}<a class="float-right small" href="{{ url }}">{{ tr('See all') }}</a>{% endif %}</div>
+    <ul class="list-group list-group-flush">
+      {% for q in rows %}
+        <li class="list-group-item">
+          <div class="d-flex justify-content-between align-items-start sk-rating">
+            <span>{{ question_link(q.question_id, q.text) }}</span>
+            {% if metric == 'served' %}
+              <span class="small text-muted sk-num">{{ tr('served {count}×', count=q.served) }}</span>
+            {% else %}
+              {{ rate(q.rate) }}
+            {% endif %}
+          </div>
+          <div class="sk-row-meta">
+            <span>{{ q.theme_label }}{% if q.type %} · {{ q.type }}{% endif %}</span>
+            {% if metric != 'served' %}{{ likes_dislikes(q.likes, q.dislikes) }}{% endif %}
+          </div>
+        </li>
+      {% else %}
+        <li class="list-group-item text-muted">{{ empty }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+{%- endmacro %}
+
+{% macro bars(values, labels, title_fmt) -%}
+  {%- set top = values | max if values else 0 -%}
+  <div class="sk-chart">
+    {% for value in values %}
+      <div class="sk-chart-col" title="{{ labels[loop.index0] }} · {{ value }}">
+        <div class="sk-chart-bar" style="height: {{ (100 * value / top) | round(1) if top else 0 }}%"></div>
+      </div>
+    {% endfor %}
+  </div>
+  <div class="sk-chart-labels">{% for label in labels %}<span>{{ label }}</span>{% endfor %}</div>
+{%- endmacro %}
+
+{% macro tally_table(rows, first_label, first_cell, link=None) -%}
+  <div class="table-responsive">
+    <table class="table table-sm table-hover sk-table">
+      <thead><tr>
+        <th>{{ first_label }}</th>
+        <th class="text-right">{{ tr('Served') }}</th>
+        <th class="text-right">{{ tr('Votes') }}</th>
+        <th class="text-right">{{ tr('Opinions') }}</th>
+        <th>{{ tr('Likes / dislikes') }}</th>
+        <th class="text-right">{{ tr('Satisfaction') }}</th>
+        <th class="text-right" title="{{ tr('Opinions per vote') }}">{{ tr('Participation') }}</th>
+      </tr></thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ first_cell(row) }}</td>
+            <td class="text-right sk-num">{{ row.served }}</td>
+            <td class="text-right sk-num">{{ row.votes }}</td>
+            <td class="text-right sk-num">{{ row.total }}</td>
+            <td>{{ split(row.likes, row.dislikes) }} <span class="small">{{ likes_dislikes(row.likes, row.dislikes) }}</span></td>
+            <td class="text-right">{{ rate(row.rate) }}</td>
+            <td class="text-right sk-num">{{ pct(row.participation) }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="text-muted">{{ tr('No feedback yet.') }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{%- endmacro %}
+
+{% block body %}
+  {% set k = data.kpis %}
+  {% set questions_url = url_for('question_feedback.questions_view') %}
+
+  <p class="text-muted small">
+    {{ tr('Each served question can be liked or disliked once by every member who voted on it.') }}
+    {% if k.first %}{{ tr('First opinion {first}, latest {last}.', first=k.first | local_date(true), last=k.last | local_date(true)) }}{% endif %}
+    <a href="{{ questions_url }}">{{ tr('Every question') }}</a> ·
+    <a href="{{ url_for('question_feedback_list.index_view') }}">{{ tr('Every opinion') }}</a>
+  </p>
+
+  <section class="sk-kpis">
+    {{ kpi(tr('Opinions'), k.total, tr('👍 {likes} · 👎 {dislikes}', likes=k.likes, dislikes=k.dislikes),
+           url_for('question_feedback_list.index_view')) }}
+    {{ kpi(tr('Satisfaction'), pct(k.rate), tr('Wilson score {score} %', score=k.score),
+           tone='success' if (k.rate or 0) >= 70 else ('danger' if k.rate is not none and k.rate < 40 else 'warning')) }}
+    {% set trend = (k.last_30.rate or 0) - (k.previous_30.rate or 0) if k.last_30.rate is not none and k.previous_30.rate is not none else none %}
+    {{ kpi(tr('Last 30 days'), k.last_30.total,
+           tr('{rate} satisfied', rate=pct(k.last_30.rate)) ~ ((' · ' ~ ('+' if trend >= 0 else '') ~ (trend | round(1)) ~ ' pts') if trend is not none else ''),
+           tone='info') }}
+    {{ kpi(tr('Last 7 days'), k.last_7.total, tr('{rate} satisfied · {raters} raters', rate=pct(k.last_7.rate), raters=k.last_7.raters | length),
+           tone='info') }}
+    {{ kpi(tr('Raters'), k.raters, tr('{share} of the voters ({voters}) · {per} opinions each', share=pct(k.raters_share), voters=k.voters, per=k.per_rater),
+           tone='secondary') }}
+    {{ kpi(tr('Participation'), pct(k.participation), tr('{total} opinions for {votes} votes', total=k.total, votes=k.votes),
+           tone='secondary') }}
+    {{ kpi(tr('Questions rated'), k.questions_rated,
+           tr('{served} served out of {pool} in the pool', served=k.questions_served, pool=k.pool_size), questions_url) }}
+    {{ kpi(tr('Never rated'), data.unrated_count, tr('served questions without any opinion'),
+           url_for('question_feedback.questions_view', rated='unrated', sort='served'), 'warning' if data.unrated_count else 'success') }}
+  </section>
+
+  <section class="card sk-panel sk-panels-top">
+    <div class="card-header"><span class="fa fa-bar-chart"></span> {{ tr('Opinions per week') }}
+      <span class="float-right sk-legend">
+        <span><span class="sk-dot bg-success"></span>{{ tr('Likes') }}</span>
+        <span><span class="sk-dot bg-danger"></span>{{ tr('Dislikes') }}</span>
+      </span></div>
+    {% set week_top = data.weeks | map(attribute='1') | map(attribute='total') | max %}
+    <div class="sk-chart">
+      {% for start, t in data.weeks %}
+        <div class="sk-chart-col" title="{{ start | local_date }} · 👍 {{ t.likes }} · 👎 {{ t.dislikes }}{% if t.rate is not none %} · {{ t.rate }} %{% endif %}">
+          <div class="sk-chart-stack" style="height: {{ (100 * t.total / week_top) | round(1) if week_top else 0 }}%">
+            <div class="sk-chart-like" style="flex: {{ t.likes }}"></div>
+            <div class="sk-chart-dislike" style="flex: {{ t.dislikes }}"></div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    <div class="sk-chart-labels">{% for start, t in data.weeks %}<span>{{ start.strftime('%d/%m') }}</span>{% endfor %}</div>
+  </section>
+
+  <section class="sk-panels sk-panels-top">
+    {{ question_list(data.best, 'fa-trophy', tr('Best rated'), tr('Not enough opinions yet (at least {n} per question).', n=data.min_opinions),
+                     url=url_for('question_feedback.questions_view', sort='score', min=data.min_opinions)) }}
+    {{ question_list(data.worst, 'fa-thumbs-o-down', tr('Worst rated'), tr('Not enough opinions yet (at least {n} per question).', n=data.min_opinions),
+                     url=url_for('question_feedback.questions_view', sort='score', order='asc', min=data.min_opinions)) }}
+    {{ question_list(data.most_rated, 'fa-fire', tr('Most rated'), tr('No feedback yet.'),
+                     url=url_for('question_feedback.questions_view', sort='total')) }}
+    {{ question_list(data.divisive, 'fa-balance-scale', tr('Most divisive'), tr('No divisive question.')) }}
+  </section>
+
+  <h2 class="sk-section-title">{{ tr('By theme') }}</h2>
+  {% macro theme_cell(row) %}<a href="{{ url_for('question_feedback.questions_view', theme=row.id, rated='all' if not row.total else 'rated') }}">{{ row.label }}</a>{% endmacro %}
+  <div class="card sk-panel">{{ tally_table(data.themes, tr('Theme'), theme_cell) }}</div>
+
+  <section class="sk-panels sk-panels-top mt-3">
+    <div>
+      <h2 class="sk-section-title mt-0">{{ tr('By question type') }}</h2>
+      {% macro type_cell(row) %}<a href="{{ url_for('question_feedback.questions_view', type=row.id) }}">{{ row.id }}</a>{% endmacro %}
+      <div class="card sk-panel">{{ tally_table(data.types, tr('Type'), type_cell) }}</div>
+    </div>
+    <div>
+      <h2 class="sk-section-title mt-0">{{ tr('By answer format') }}</h2>
+      {% set format_labels = {'single': tr('Single vote'), 'multiple': tr('Multiple vote'), 'written': tr('Written answer')} %}
+      {% macro format_cell(row) %}{{ format_labels.get(row.id, row.id) }}{% endmacro %}
+      <div class="card sk-panel">{{ tally_table(data.formats, tr('Format'), format_cell) }}</div>
+    </div>
+  </section>
+
+  <section class="sk-panels sk-panels-top">
+    <div class="card sk-panel">
+      <div class="card-header"><span class="fa fa-sliders"></span> {{ tr('Satisfaction of the questions') }}
+        <span class="float-right small text-muted">{{ tr('at least {n} opinions', n=data.min_opinions) }}</span></div>
+      {{ bars(data.distribution, ['0–20 %', '20–40 %', '40–60 %', '60–80 %', '80–100 %'], '') }}
+    </div>
+    <div class="card sk-panel">
+      <div class="card-header"><span class="fa fa-calendar"></span> {{ tr('When people rate') }}
+        <span class="float-right small text-muted">UTC</span></div>
+      {{ bars(data.weekdays, [tr('Mon'), tr('Tue'), tr('Wed'), tr('Thu'), tr('Fri'), tr('Sat'), tr('Sun')], '') }}
+      {{ bars(data.hours, range(24) | list, '') }}
+    </div>
+  </section>
+
+  <section class="sk-panels sk-panels-top">
+    {{ question_list(data.unrated, 'fa-question-circle-o', tr('Served but never rated'), tr('Every served question has an opinion.'),
+                     'served', url_for('question_feedback.questions_view', rated='unrated', sort='served')) }}
+    <div class="card sk-panel">
+      <div class="card-header"><span class="fa fa-users"></span> {{ tr('Groups') }}</div>
+      <div class="table-responsive">
+        <table class="table table-sm sk-table">
+          <thead><tr><th>{{ tr('Group') }}</th><th class="text-right">{{ tr('Opinions') }}</th><th></th>
+            <th class="text-right">{{ tr('Satisfaction') }}</th><th class="text-right">{{ tr('Participation') }}</th></tr></thead>
+          <tbody>
+            {% for row in data.groups %}
+              <tr>
+                <td>{{ group_link(row.group) if row.group else '#' ~ row.id }}</td>
+                <td class="text-right sk-num">{{ row.total }}</td>
+                <td>{{ split(row.likes, row.dislikes) }}</td>
+                <td class="text-right">{{ rate(row.rate) }}</td>
+                <td class="text-right sk-num">{{ pct(row.participation) }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="5" class="text-muted">{{ tr('No feedback yet.') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="sk-panels">
+    <div class="card sk-panel">
+      <div class="card-header"><span class="fa fa-user"></span> {{ tr('Top raters') }}</div>
+      <ul class="list-group list-group-flush">
+        {% for row in data.raters %}
+          <li class="list-group-item sk-row-meta">
+            {{ user_cell(row.user) }}
+            <span class="text-right">
+              <a class="sk-num" href="{{ opinions_url(user_id=row.id) }}">{{ tr('{count} opinions', count=row.total) }}</a><br>
+              {{ likes_dislikes(row.likes, row.dislikes) }} · {{ rate(row.rate) }}
+            </span>
+          </li>
+        {% else %}
+          <li class="list-group-item text-muted">{{ tr('No feedback yet.') }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    <div class="card sk-panel">
+      <div class="card-header"><span class="fa fa-smile-o"></span> {{ tr('Most generous') }} / <span class="fa fa-frown-o"></span> {{ tr('Hardest to please') }}
+        <span class="float-right small text-muted">{{ tr('at least {n} opinions', n=data.min_opinions) }}</span></div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item sk-subheader">{{ tr('Most generous') }}</li>
+        {% for row in data.generous %}
+          <li class="list-group-item sk-row-meta">{{ user_cell(row.user) }} <span>{{ likes_dislikes(row.likes, row.dislikes) }} · {{ rate(row.rate) }}</span></li>
+        {% else %}
+          <li class="list-group-item text-muted">—</li>
+        {% endfor %}
+        <li class="list-group-item sk-subheader">{{ tr('Hardest to please') }}</li>
+        {% for row in data.harsh %}
+          <li class="list-group-item sk-row-meta">{{ user_cell(row.user) }} <span>{{ likes_dislikes(row.likes, row.dislikes) }} · {{ rate(row.rate) }}</span></li>
+        {% else %}
+          <li class="list-group-item text-muted">—</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </section>
+{% endblock %}

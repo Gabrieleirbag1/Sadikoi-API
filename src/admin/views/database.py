@@ -3,7 +3,7 @@ from flask_admin import Admin
 from sqlalchemy import Boolean, Date, DateTime, Integer, String, Time, inspect
 
 from admin.i18n import lazy
-from admin.views.base import ProtectedModelView
+from admin.views.base import ProtectedModelView, uid_cell
 from db import db
 from models import (
     BugReportModel, ChatMessageModel, GroupInvitationModel, GroupModel, GroupUser, ItemModel, PasswordResetToken,
@@ -21,6 +21,17 @@ SENSITIVE_COLUMNS = {'password', 'token_hash', 'auth_code', 'token'}
 FILTERABLE_TYPES = (String, Integer, Boolean, DateTime, Date, Time)
 
 
+def is_user_id(model, column) -> bool:
+    """The users' primary key, or a foreign key to it (user_id, voterUser_id, reporter_id, blocked_id...)."""
+    if model is UserModel and column.primary_key:
+        return True
+    return any(fk.target_fullname == 'users.id' for fk in column.foreign_keys)
+
+
+def uid_formatter(key: str):
+    return lambda v, c, m, n: uid_cell(getattr(m, key))
+
+
 class ReadOnlyModelView(ProtectedModelView):
     can_create = False
     can_edit = False
@@ -34,6 +45,9 @@ class ReadOnlyModelView(ProtectedModelView):
         self.column_details_list = self.column_list
         self.column_searchable_list = [a.key for a in columns if isinstance(a.columns[0].type, String)]
         self.column_filters = [a.key for a in columns if isinstance(a.columns[0].type, FILTERABLE_TYPES)]
+        # Every user ID shows the user popup on hover.
+        self.column_formatters = {a.key: uid_formatter(a.key) for a in columns if is_user_id(model, a.columns[0])}
+        self.column_formatters_detail = self.column_formatters
         super().__init__(model, *args, **kwargs)
 
 

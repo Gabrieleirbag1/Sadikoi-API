@@ -1,11 +1,12 @@
-from flask import abort, flash, redirect, request
+from flask import abort, flash, redirect, render_template, request, url_for
 from flask_admin import expose
 from flask_admin.actions import action
 from lite_logging.lite_logging import log
 
+from admin import stats
 from admin.auth import safe_next_url
 from admin.i18n import lazy, tr
-from admin.views.base import CsrfOnlyForm, ProtectedModelView, cell, current_url
+from admin.views.base import CsrfOnlyForm, ProtectedModelView, cell, current_url, parse_user_id, uid_cell
 from db import db
 from models import UserModel
 
@@ -31,15 +32,50 @@ class UserAdminView(ProtectedModelView):
         'language': lazy('Language'), 'date_created': lazy('Signed up'), 'group_count': lazy('Groups'),
         'deleted': lazy('Status'), 'session_version': lazy('Session version'),
     }
-    column_searchable_list = ['username', 'email']
+    column_searchable_list = ['username', 'email']  # and the exact ID: see _apply_search
     column_filters = ['deleted', 'language', 'date_created']
     column_sortable_list = ['id', 'username', 'email', 'language', 'date_created', 'deleted']
     column_default_sort = ('date_created', True)
+    column_formatters_detail = {
+        'profile_picture': lambda v, c, m, n: cell('avatar', m, 'md'),
+        'id': lambda v, c, m, n: uid_cell(m.id),
+        'group_count': lambda v, c, m, n: m.groups.count(),
+        'deleted': lambda v, c, m, n: cell('user_status', m, CsrfOnlyForm().csrf_token, current_url()),
+    }
     column_formatters = {
+        'id': lambda v, c, m, n: uid_cell(m.id),
         'profile_picture': lambda v, c, m, n: cell('avatar', m),
         'group_count': lambda v, c, m, n: m.groups.count(),
         'deleted': lambda v, c, m, n: cell('user_status', m, CsrfOnlyForm().csrf_token, current_url()),
     }
+
+    def search_placeholder(self) -> str:
+        return tr('ID, username or email')
+
+    def _apply_search(self, query, count_query, joins, count_joins, search):
+        """A number (optionally #123) is an exact user ID; anything else is the usual text search."""
+        user_id = parse_user_id(search)
+        if user_id is not None:
+            query = query.filter(UserModel.id == user_id)
+            if count_query is not None:
+                count_query = count_query.filter(UserModel.id == user_id)
+            return query, count_query, joins, count_joins
+        return super()._apply_search(query, count_query, joins, count_joins, search)
+
+    @expose('/card/<int:user_id>/')
+    def card_view(self, user_id: int):
+        """HTML fragment of the user popup (static/admin.js)."""
+        card = stats.user_card(user_id)
+        return render_template('admin/_user_card.html', card=card, user_id=user_id), 200 if card else 404
+
+    @expose('/find/')
+    def find_view(self):
+        """Navbar search: go to the user with this ID."""
+        user_id = parse_user_id(request.args.get('id', ''))
+        if user_id is not None and db.session.get(UserModel, user_id) is not None:
+            return redirect(url_for('.details_view', id=user_id))
+        flash(tr('No user with the ID #{id}.', id=request.args.get('id', '').strip()[:40]), 'error')
+        return redirect(url_for('.index_view'))
 
     @expose('/toggle/<int:user_id>/', methods=['POST'])
     def toggle_view(self, user_id: int):

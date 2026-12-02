@@ -6,6 +6,16 @@
 {% block head_css %}
   {{ super() }}
   <link href="{{ url_for('static', filename='admin.css') }}" rel="stylesheet">
+  {% if is_admin_authenticated() %}
+    <meta name="sk-user-card" content="{{ url_for('users.card_view', user_id=0) }}">
+  {% endif %}
+{% endblock %}
+
+{% block tail_js %}
+  {{ super() }}
+  {% if is_admin_authenticated() %}
+    <script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+  {% endif %}
 {% endblock %}
 
 {% macro language_switch() %}
@@ -24,6 +34,12 @@
       <span class="fa fa-bolt"></span> Sadikoi <span class="sk-brand-tag">admin</span>
     </a>
     <div class="sk-navbar-end order-lg-last">
+      {% if is_admin_authenticated() %}
+        <form class="sk-find" method="GET" action="{{ url_for('users.find_view') }}" role="search">
+          <input type="search" name="id" inputmode="numeric" autocomplete="off" required
+                 placeholder="{{ tr('User ID') }}" aria-label="{{ tr('Find a user by ID') }}">
+        </form>
+      {% endif %}
       {{ language_switch() }}
       {% if is_admin_authenticated() %}
         <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#admin-navbar-collapse"

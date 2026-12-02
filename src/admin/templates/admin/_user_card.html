@@ -1,0 +1,52 @@
+{# Content of the user popup, fetched by static/admin.js from users.card_view. #}
+{% from 'admin/_cells.html' import avatar %}
+{% if card %}
+  {% set u = card.user %}
+  <div class="sk-card-head">
+    {{ avatar(u, 'md') }}
+    <div class="sk-card-title">
+      <a href="{{ url_for('users.details_view', id=u.id) }}" class="sk-card-name">{{ u.username }}</a>
+      <div class="sk-card-sub">
+        <span class="sk-mono">#{{ u.id }}</span>
+        {% if u.deleted %}<span class="badge badge-pill badge-danger">{{ tr('Disabled') }}</span>
+        {% else %}<span class="badge badge-pill badge-success">{{ tr('Active') }}</span>{% endif %}
+        <span class="badge badge-light">{{ (u.language or '?') | upper }}</span>
+      </div>
+      <div class="sk-card-email">{{ u.email }}</div>
+    </div>
+  </div>
+  <dl class="sk-card-facts">
+    <dt>{{ tr('Signed up') }}</dt><dd>{{ u.date_created | local_date }}</dd>
+    <dt>{{ tr('Last login') }}</dt><dd>{{ card.last_login | local_date(true) or '—' }}</dd>
+    <dt>{{ tr('Last message') }}</dt><dd>{{ card.last_message | local_date(true) or '—' }}</dd>
+    <dt>{{ tr('Devices') }}</dt><dd>{{ card.devices }} · {{ tr('{count} push', count=card.push_tokens) }}</dd>
+  </dl>
+  <div class="sk-card-stats">
+    <span><b>{{ card.messages }}</b> {{ tr('messages') }}</span>
+    <span><b>{{ card.votes_cast }}</b> {{ tr('votes cast') }}</span>
+    <span><b>{{ card.votes_received }}</b> {{ tr('votes received') }}</span>
+    <a href="{{ opinions_url(user_id=u.id) }}" title="{{ tr('Every opinion') }}"><b class="text-success">👍 {{ card.likes }}</b> <b class="text-danger">👎 {{ card.dislikes }}</b></a>
+    <span><b>{{ card.suggestions }}</b> {{ tr('suggestions') }}</span>
+    <span><b>{{ card.bugs }}</b> {{ tr('bugs') }}</span>
+  </div>
+  {% if card.reports_received or card.reports_made or card.blocks_received or card.blocks_made %}
+    <div class="sk-card-alerts">
+      {% if card.reports_received %}<span class="badge badge-warning">⚠ {{ tr('{count} report(s) received', count=card.reports_received) }}</span>{% endif %}
+      {% if card.reports_made %}<span class="badge badge-light">{{ tr('{count} report(s) made', count=card.reports_made) }}</span>{% endif %}
+      {% if card.blocks_received %}<span class="badge badge-warning">{{ tr('blocked by {count}', count=card.blocks_received) }}</span>{% endif %}
+      {% if card.blocks_made %}<span class="badge badge-light">{{ tr('blocks {count}', count=card.blocks_made) }}</span>{% endif %}
+    </div>
+  {% endif %}
+  <div class="sk-card-groups">
+    <span class="sk-card-label">{{ tr('Groups') }} ({{ card.groups | length }}{% if card.groups_left %}, {{ tr('{count} left', count=card.groups_left) }}{% endif %})</span>
+    {% for group, role in card.groups[:6] %}
+      <a class="badge badge-pill {{ 'badge-primary' if role == 'admin' else 'badge-light' }}"
+         href="{{ url_for('db_groups.details_view', id=group.id) }}">{{ group.name }}</a>
+    {% else %}
+      <span class="text-muted small">—</span>
+    {% endfor %}
+    {% if card.groups | length > 6 %}<span class="small text-muted">+{{ card.groups | length - 6 }}</span>{% endif %}
+  </div>
+{% else %}
+  <div class="text-muted">{{ tr('No user with the ID #{id}.', id=user_id) }}</div>
+{% endif %}

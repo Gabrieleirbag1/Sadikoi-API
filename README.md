@@ -224,6 +224,10 @@ In production, the API runs on the host behind Apache, which serves the Angular 
 
 A Flask-Admin interface, never exposed to the Internet. It shows a dashboard, users (disable / re-enable), suggestions, bug reports, and every table in read-only mode.
 
+- **Question feedback**: likes / dislikes of the questions. Satisfaction, participation (opinions per vote), weekly trend, best / worst / most divisive questions (ranked by the Wilson score, from 3 opinions), served but never rated, and breakdowns by theme, type, answer format, group and user. Every pool question has a page with each time it was served and each opinion; every opinion can be filtered by user ID, question, theme or group.
+- **User IDs**: wherever a user appears, their ID is shown; hovering it opens a popup with their key information (status, groups, last login, activity, reports, blocks).
+- **Find a user by ID**: the search field in the navbar, or the search of the user list (an exact number matches the ID).
+
 **In production**, it runs in the `sadikoi-admin` container (see [Docker](#docker)), published on the LAN address of the server only: connect to the VPN and open `http://<LAN address>:8090/admin/`. The script finds the address from the default route; set `ADMIN_BIND_IP` (and `ADMIN_PORT`) to choose another one, e.g. `ADMIN_BIND_IP=192.168.1.15 ./server_sadikoi.sh -r admin`. Never use `0.0.0.0`, and do not put it behind Apache: Docker bypasses firewalls such as `ufw`, so the bind address is what keeps it private.
 
 **Locally**:

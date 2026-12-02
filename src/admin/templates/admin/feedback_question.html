@@ -1,0 +1,107 @@
+{% extends 'admin/master.html' %}
+{% from 'admin/_cells.html' import user_cell, group_link, rate, split, likes_dislikes, opinion %}
+
+{% block page_title %}
+  <h1 class="sk-page-title"><span class="text-muted sk-mono">#{{ q.question_id }}</span> {{ q.text }}</h1>
+{% endblock %}
+
+{% macro kpi(label, value, sub=None, tone='primary') -%}
+  <div class="sk-kpi sk-kpi-{{ tone }}">
+    <span class="sk-kpi-label">{{ label }}</span>
+    <span class="sk-kpi-value">{{ value }}</span>
+    {% if sub %}<span class="sk-kpi-sub">{{ sub }}</span>{% endif %}
+  </div>
+{%- endmacro %}
+
+{% block body %}
+  <p class="small">
+    <a href="{{ url_for('question_feedback.index') }}"><span class="fa fa-arrow-left"></span> {{ tr('Statistics') }}</a> ·
+    <a href="{{ url_for('question_feedback.questions_view') }}">{{ tr('Every question') }}</a> ·
+    <a href="{{ opinions_url(question_id=q.question_id) }}">{{ tr('Its opinions in the list') }}</a>
+  </p>
+
+  <div class="card sk-panel mb-3">
+    <div class="card-body">
+      {% for lang, text in q.content.items() %}
+        <div><span class="badge badge-light">{{ lang | upper }}</span> {{ text }}</div>
+      {% endfor %}
+      <div class="mt-2 d-flex flex-wrap" style="gap: .35rem">
+        <span class="badge badge-primary">{{ q.theme_label }}</span>
+        {% if q.type %}<span class="badge badge-info">{{ q.type }}</span>{% endif %}
+        {% if q.can_write %}<span class="badge badge-light">{{ tr('Written answer') }}</span>
+        {% elif q.multiple %}<span class="badge badge-light">{{ tr('Multiple vote') }}</span>
+        {% else %}<span class="badge badge-light">{{ tr('Single vote') }}</span>{% endif %}
+        {% if not q.self_vote %}<span class="badge badge-light">{{ tr('No self-vote') }}</span>{% endif %}
+        {% if q.item %}<span class="badge badge-light">🎁 {{ q.item }}</span>{% endif %}
+        {% if not q.in_pool %}<span class="badge badge-secondary">{{ tr('out of the pool') }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <section class="sk-kpis">
+    {{ kpi(tr('Opinions'), q.total, tr('👍 {likes} · 👎 {dislikes}', likes=q.likes, dislikes=q.dislikes)) }}
+    {{ kpi(tr('Satisfaction'), '—' if q.rate is none else q.rate ~ ' %', tr('Wilson score {score} %', score=q.score),
+           'success' if (q.rate or 0) >= 70 else ('danger' if q.rate is not none and q.rate < 40 else 'warning')) }}
+    {{ kpi(tr('Served'), q.served, tr('in {count} group(s)', count=q.groups | length), 'info') }}
+    {{ kpi(tr('Participation'), '—' if q.participation is none else q.participation ~ ' %',
+           tr('{total} opinions for {votes} votes', total=q.total, votes=q.votes), 'secondary') }}
+  </section>
+
+  <section class="sk-panels sk-panels-top">
+    <div class="card sk-panel">
+      <div class="card-header"><span class="fa fa-users"></span> {{ tr('By group') }}</div>
+      <div class="table-responsive">
+        <table class="table table-sm sk-table">
+          <thead><tr><th>{{ tr('Group') }}</th><th class="text-right">{{ tr('Served') }}</th><th class="text-right">{{ tr('Votes') }}</th>
+            <th>{{ tr('Likes / dislikes') }}</th><th class="text-right">{{ tr('Satisfaction') }}</th></tr></thead>
+          <tbody>
+            {% for row in q.groups %}
+              <tr><td>{{ group_link(row.group) if row.group else '#' ~ row.id }}</td>
+                <td class="text-right sk-num">{{ row.served }}</td><td class="text-right sk-num">{{ row.votes }}</td>
+                <td>{{ likes_dislikes(row.likes, row.dislikes) }}</td><td class="text-right">{{ rate(row.rate) }}</td></tr>
+            {% else %}
+              <tr><td colspan="5" class="text-muted">{{ tr('Never served.') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card sk-panel">
+      <div class="card-header"><span class="fa fa-history"></span> {{ tr('Every time it was served') }}</div>
+      <div class="table-responsive">
+        <table class="table table-sm sk-table">
+          <thead><tr><th>{{ tr('Date') }}</th><th>{{ tr('Group') }}</th><th class="text-right">{{ tr('Votes') }}</th>
+            <th>{{ tr('Likes / dislikes') }}</th><th class="text-right">{{ tr('Participation') }}</th></tr></thead>
+          <tbody>
+            {% for row in q.served_list %}
+              <tr><td class="sk-num">{{ row.instance.date | local_date }}</td>
+                <td>{{ group_link(row.group) }}</td>
+                <td class="text-right sk-num">{{ row.votes }}</td>
+                <td>{{ likes_dislikes(row.likes, row.dislikes) }}</td>
+                <td class="text-right sk-num">{{ '—' if row.participation is none else row.participation ~ ' %' }}</td></tr>
+            {% else %}
+              <tr><td colspan="5" class="text-muted">{{ tr('Never served.') }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <h2 class="sk-section-title">{{ tr('Every opinion') }} ({{ q.opinions | length }})</h2>
+  <div class="card sk-panel">
+    <ul class="list-group list-group-flush">
+      {% for row in q.opinions %}
+        <li class="list-group-item sk-row-meta">
+          {{ user_cell(row.opinion.user) }}
+          <span>{{ opinion(row.opinion.liked) }}</span>
+          <span>{{ group_link(row.group) }}</span>
+          <span class="sk-num">{{ row.opinion.timestamp | local_date(true) }}</span>
+        </li>
+      {% else %}
+        <li class="list-group-item text-muted">{{ tr('No feedback yet.') }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endblock %}
