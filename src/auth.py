@@ -387,6 +387,10 @@ def logout() -> tuple[dict, int]:
         update_from_db()
         log(f"User {current_user.id} logged out from device {device_id}", level="INFO")
     logout_user()
+    # If the phone keeps the "remember me" cookie (iOS native cookie store), it would log the user back
+    # in: without these, that session fails the session_version / device check and is refused.
+    session.pop('session_version', None)
+    session.pop('device_id', None)
     return {"success": True, "message": "Logout successful."}, 200
 
 def set_session_version(user: UserModel) -> tuple[dict, int]:

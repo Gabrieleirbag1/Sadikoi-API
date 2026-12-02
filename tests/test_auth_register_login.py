@@ -169,6 +169,16 @@ class TestLogin:
         assert response.status_code == 200
         assert response.get_json()["content"]["username"] == "alice"
 
+    def test_remember_cookie_kept_after_logout_does_not_log_back_in(self, anon):
+        # iOS's native cookie store doesn't always remove a cookie the server expires: the old
+        # "remember me" cookie must not bring the account back after logging out.
+        assert self.login(anon, remember=True).status_code == 200
+        remember = anon.get_cookie("remember_token")
+        assert remember is not None
+        assert anon.post(LOGOUT, json={"device_id": "dev-alice"}).status_code == 200
+        anon.set_cookie(remember.key, remember.value, domain=remember.domain)
+        assert anon.post(ACCOUNT, json={"device_id": "dev-alice"}).status_code == 401
+
     def test_wrong_password(self, anon):
         assert self.login(anon, password="wrong").status_code == 401
 

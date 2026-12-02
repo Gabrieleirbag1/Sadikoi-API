@@ -69,8 +69,9 @@ def create_app():
         
 
     def _force_logout(message: str):
-        logout_user()
+        # Cleared first: logout_user() then marks the "remember me" cookie for removal in the session.
         session.clear()
+        logout_user()
         return {"success": False, "message": message}, 401
 
     @app.before_request
