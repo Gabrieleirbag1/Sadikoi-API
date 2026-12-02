@@ -170,44 +170,40 @@ Always use a single worker. Rate limits, Socket.IO rooms and the notification sc
 
 ## Docker
 
-Build the image:
+Production runs two containers with Docker Compose ([`docker-compose.yml`](docker-compose.yml)):
 
-```bash
-sudo docker build -t sadikoi-api .
-```
+| Service | Container | Image | Port | Reachable from |
+|---|---|---|---|---|
+| `api` | `sadikoi-api` | `Dockerfile` | `8082` | Apache (`sadikoi.missclick.net`) |
+| `admin` | `sadikoi-admin` | `src/admin/Dockerfile` | `8090` | The LAN address of the server only (VPN) |
 
-Log levels are set at build time:
-
-```bash
-sudo docker build --build-arg DEBUG=true --build-arg INFO=true -t sadikoi-api .
-```
-
-The image contains only the code. Secrets, the database and uploads are excluded by `.dockerignore` and mounted at run time, so the image can be shared without leaking anything.
-
-`server_sadikoi.sh` wraps the usual commands:
+`server_sadikoi.sh` builds the images and drives Compose:
 
 ```bash
 ./server_sadikoi.sh -m                  # Apply migrations (run once before the first start)
-./server_sadikoi.sh                     # Start the container in the background
-./server_sadikoi.sh -it                 # Start in the foreground
-./server_sadikoi.sh -r                  # Restart
-./server_sadikoi.sh -s                  # Stop
+./server_sadikoi.sh                     # Build and start both containers in the background
+./server_sadikoi.sh -it                 # Admin in the background, API in the foreground
+./server_sadikoi.sh -r                  # Rebuild and restart both
+./server_sadikoi.sh -r admin            # Rebuild and restart the admin only
+./server_sadikoi.sh -s                  # Stop both (-s admin: the admin only)
 ./server_sadikoi.sh -m showmigrations   # Any manage.py command
 ```
 
-The container exposes port `8082`. These host paths are mounted:
+Log levels are set at build time: `DEBUG=true INFO=true ./server_sadikoi.sh -r`.
+
+The images contain only the code. Secrets, the database and uploads are excluded by `.dockerignore` and mounted at run time, so the images can be shared without leaking anything. Both containers share these host paths:
 
 | Host | Container | Content |
 |---|---|---|
 | `instance/` | `/app/instance` | SQLite database |
 | `src/uploads/` | `/app/src/uploads` | Profile pictures |
-| `src/.*.secrets`, `src/.firebase-service-account.json` | `/app/src/` (read-only) | Secrets (see [Configuration](#configuration)) |
+| `src/.*.secrets`, `src/.firebase-service-account.json`, `src/.apns-key.p8` | `/app/src/` (read-only) | Secrets (see [Configuration](#configuration)) |
 
-- Only the secret files that exist on the host are mounted. `.admin.secrets` is not, since the admin interface never runs in the container.
-- If `src/.auth.secrets` is missing, the script generates it on the host. Otherwise the API would create a new `SECRET_KEY` inside each container and log everyone out on every restart.
-- Secrets are read when the API starts: restart the container (`-r`) after changing one. No rebuild is needed.
+- Only the secret files that exist on the host are mounted, through an override file the script generates. `.admin.secrets` goes to the admin only, the push notification keys to the API only. Run the containers with the script rather than `docker compose up` directly, or they start without secrets.
+- If `src/.auth.secrets` or `src/.admin.secrets` is missing, the script generates it on the host. Otherwise each container would create a new one on every restart and log everyone out.
+- Secrets are read when the apps start: restart the containers (`-r`) after changing one.
 
-The paths can be changed with the `HOST_INSTANCE_DIR`, `HOST_UPLOADS_DIR` and `HOST_SECRETS_DIR` environment variables. Container output is written to one file per day, `logs/YYYY-MM-DD.log` next to the script, each line prefixed with its time (override the folder with `LOG_DIR`). A new file starts at midnight without restarting the container.
+The paths can be changed with the `HOST_INSTANCE_DIR`, `HOST_UPLOADS_DIR` and `HOST_SECRETS_DIR` environment variables. Container output is written to one file per day, each line prefixed with its time: `logs/YYYY-MM-DD.log` for the API, `logs/admin/YYYY-MM-DD.log` for the admin (override the folder with `LOG_DIR`). A new file starts at midnight without restarting the containers.
 
 ## Deployment
 
@@ -226,17 +222,21 @@ In production, the API runs on the host behind Apache, which serves the Angular 
 
 ## Admin interface
 
-A Flask-Admin interface for local use only. It shows a dashboard, users (disable / re-enable), suggestions, bug reports, and every table in read-only mode.
+A Flask-Admin interface, never exposed to the Internet. It shows a dashboard, users (disable / re-enable), suggestions, bug reports, and every table in read-only mode.
+
+**In production**, it runs in the `sadikoi-admin` container (see [Docker](#docker)), published on the LAN address of the server only: connect to the VPN and open `http://<LAN address>:8090/admin/`. The script finds the address from the default route; set `ADMIN_BIND_IP` (and `ADMIN_PORT`) to choose another one, e.g. `ADMIN_BIND_IP=192.168.1.15 ./server_sadikoi.sh -r admin`. Never use `0.0.0.0`, and do not put it behind Apache: Docker bypasses firewalls such as `ufw`, so the bind address is what keeps it private.
+
+**Locally**:
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt   # or requirements-admin.txt
 python src/admin
 ```
 
 Open `http://127.0.0.1:8090/admin/` and log in with `ADMIN_SECRET` from `src/.admin.secrets`. Options: `--port`, `--db path/to/file.db`.
 
 - It runs as a separate process and is never imported by the API.
-- It refuses to listen on anything other than `127.0.0.1`, `localhost` or `::1`. Do not put it behind Apache.
+- `python src/admin` refuses to listen on anything other than `127.0.0.1`, `localhost` or `::1`.
 - Login is limited to 5 attempts per minute. Changing `ADMIN_SECRET` logs out every admin session.
 - Available in English and French (`src/admin/i18n.py`).
 
