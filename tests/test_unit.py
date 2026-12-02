@@ -9,6 +9,7 @@ import requests
 import auth
 import chat
 import question as question_module
+from builder import build_question_response
 from db import db
 from items import get_most_voted_user, get_votes_per_user
 from models import GroupModel, PasswordResetToken, QuestionModel, UserSecurity
@@ -206,6 +207,32 @@ class TestChooseQuestion:
         pool[:] = [{**pool[1], "type": "ranking"}]
         with pytest.raises(StopIteration):
             question_module.chose_random_question(["style"], 2)
+
+    def test_deprecated_questions_are_never_given(self, pool):
+        pool.append({**pool[1], "question_id": 3, "deprecated": True})
+        pool.append({**pool[1], "question_id": 4, "deprecated": False})
+        assert {question_module.chose_random_question(["style"], 2)["question_id"] for _ in range(60)} == {2, 4}
+
+    def test_only_deprecated_questions_left_raises(self, pool):
+        pool[:] = [{**pool[1], "deprecated": True}]
+        with pytest.raises(StopIteration):
+            question_module.chose_random_question(["style"], 2)
+
+    def test_fallback_skips_deprecated_questions(self, world, ctx, pool):
+        # The least-asked question is deprecated: the fallback must not bring it back.
+        pool[0]["deprecated"] = True
+        with ctx():
+            factories.make_question(world.group, days_ago=2, question_id=2, theme="style")
+            group = db.session.get(GroupModel, world.group.id)
+            assert {question_module.chose_question(group, offset=-10)["question_id"] for _ in range(20)} == {2}
+
+    def test_deprecated_question_stays_readable_in_history(self, world, ctx, pool):
+        pool[0]["deprecated"] = True
+        with ctx():
+            old = db.session.get(QuestionModel, factories.make_question(world.group, days_ago=1, question_id=1).id)
+            response = build_question_response(old, pool, "fr")
+            assert response["content"] == pool[0]["content"]["fr"]
+            assert response["theme"] == pool[0]["theme"]["fr"]
 
 
 # -------------------------------------------------------------------- items

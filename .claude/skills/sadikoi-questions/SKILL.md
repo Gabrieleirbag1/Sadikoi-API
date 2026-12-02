@@ -17,11 +17,11 @@ Le premier lot généré avait un français « traduit de l'anglais » (« Qui e
    ```bash
    python3 .claude/skills/sadikoi-questions/scripts/build_questions.py lot.txt \
      --out src/data/questions_<nom>.json \
-     --existing src/data/questions_v10.json \
+     --existing src/data/questions.json \
      --themes src/data/question_themes_<nom>.json
    ```
-   - `--existing` (répétable) : fichiers déjà en place. Le script refuse les doublons et numérote à la suite (ou `--start-id N`).
-   - Ne renumérote jamais les questions existantes : `question_id` est stocké en base et `src/builder.py` s'en sert pour retrouver le texte. Quand on supprime un thème, les trous dans les ids restent.
+   - `--existing` (répétable) : fichiers déjà en place. Le script refuse les doublons (sauf avec une question `deprecated`) et numérote à la suite (ou `--start-id N`).
+   - Ne renumérote jamais, ne supprime jamais et ne réécris jamais en place une question existante : `question_id` est stocké en base et `src/builder.py` s'en sert pour afficher le texte dans l'historique des groupes. Pour retirer ou modifier une question, voir « Corriger ou retirer des questions existantes ».
    - `--themes` : fichier de thèmes à créer ou compléter. Sans ça, l'API refuse les nouveaux thèmes (`src/group.py`).
    - Le script s'arrête sur la première passe si une règle est violée et liste chaque problème avec sa ligne. Corrige le `.txt` et relance jusqu'à ce qu'il passe.
 4. **Relire la langue, chaque langue à part.** L'utilisateur y tient beaucoup : une phrase qui sent la traduction gâche la question, même si l'idée est bonne. Le script attrape les erreurs mécaniques, pas une phrase maladroite. Fais trois passes sur **toutes** les questions du lot, pas un échantillon :
@@ -30,6 +30,39 @@ Le premier lot généré avait un français « traduit de l'anglais » (« Qui e
    - **Les deux côte à côte** : même sens, même niveau d'humour, même mécanique de vote (une question à vote multiple reste ouverte à plusieurs personnes dans les deux langues).
    Applique ensuite la grille de la section 7, et corrige le `.txt` puis relance le script.
 5. **Ne pas écraser** un fichier existant sans que l'utilisateur le demande : crée un nouveau fichier et dis-lui comment le brancher (`src/utils.py` charge `questions.json` et `question_themes.json`).
+
+## Corriger ou retirer des questions existantes
+
+Le champ `deprecated` permet de retirer une question sans casser l'historique. Une question `"deprecated": true` reste dans `questions.json` : un groupe qui l'a eue la relit toujours dans son historique, mais elle n'est **jamais** reposée (`is_question_deprecated` dans `src/question.py`, appelée par `is_question_allowed`).
+
+- **Retirer** une question ou un thème : passer `deprecated` à `true`. Ne jamais l'enlever du fichier (c'est ce qui était arrivé aux thèmes complot et entreprise, restaurés en deprecated dans la v11).
+- **Changer le texte** (FR ou EN), même légèrement : l'ancienne version garde son id et passe en `deprecated: true` ; la nouvelle version est ajoutée à la fin avec un **id neuf** et `deprecated: false`. Un groupe qui a eu l'ancienne voit donc toujours le texte qu'il a reçu.
+- **Changer seulement les réglages** (auto-vote, vote multiple, type, item) sans toucher au texte : modifier en place, même id. Les questions déjà posées gardent leurs réglages, copiés en base.
+- Outillage du tri v10 → v11 (à reprendre pour un prochain tri) : un fichier de décisions par thème (`id`, `criteria`, `verdict`, `type`, `multi`, `self_vote`, `self_vote_reason`, `item`, `fr`, `en`), puis un script qui applique les décisions, lance `check` de `build_questions.py` sur tout le lot et produit les entrées deprecated et les ids neufs.
+
+### Grille de tri
+
+Validée par l'utilisateur pour trier un lot existant. Chaque question reçoit un verdict : OK, CORRIGER (réglages ou reformulation de la même idée) ou REMPLACER (question irrécupérable remplacée par une nouvelle, dans le même thème). Dans les deux derniers cas, si le texte change, la règle deprecated ci-dessus s'applique. On ne supprime rien.
+
+**A. Mécanique de vote**
+- **A1. Duo sans lien entre les deux.** Un duo n'a de sens que si les deux agissent **ensemble** ou **l'un par rapport à l'autre** : couple, équipe, complices, rivaux, défi entre eux, projet commun. Si chacun le ferait seul de son côté, ce n'est pas un duo.
+  - ✗ « Quel duo aurait le plus de chaussettes sales planquées sous le lit ? » (exemple de l'utilisateur), « Quels deux membres auraient eu les pires tenues sur la photo de classe ? », « Quelle paire cacherait des billets sous son matelas ? », « Quel duo deviendra le plus riche ? »
+  - ✓ « Quel binôme se couvrirait mutuellement pour des absences ? », « Quel duo ouvrirait un bar ensemble et le coulerait en six mois ? », « Quel tandem ferait un concours de shots jusqu'à oublier son propre prénom ? »
+  - Correctif : passer en solo (souvent `+`, sans superlatif) ou réécrire avec un vrai lien.
+- **A2. Vote multiple sur un rôle unique** : « Road trip sans GPS : qui nous fait faire 200 km dans le mauvais sens ? » (un seul conducteur), « Qui finit toujours par faire les équipes ? ». Retirer `+` ou reformuler.
+- **A3. Aveu partagé posé en solo** (« Qui a déjà oublié de couper son micro… ») : passer en `+`.
+- **A4. Pas de réponse par vote** : deux réponses, oui/non, cible hors du groupe, « quelqu'un » ambigu, ou renvoi à une autre question (« Même émission, autre question : … »).
+
+**B. Auto-vote** (voir « Voter pour soi », section 3)
+- **B1.** Coupé sans raison stricte : rouvrir.
+- **B2.** Ouvert alors que la question sert à balancer un pote : couper (`!a`).
+- **B3.** Duo coupé sans raison : rouvrir.
+- **B4.** Question « toi » incohérente.
+
+**C. Sens et qualité**
+- **C1.** Phrase bancale ou absurde. **C2.** Doublon d'idée, y compris dans un autre thème (« Qui sera millionnaire avant 40 ans ? » existe déjà dans argent). **C3.** Question plate. **C4.** Mauvais thème ou item incohérent. **C5.** Français traduit, ou anglais qui ne dit pas la même chose.
+
+Pour un lot de 2 000 questions, répartis les thèmes entre 5 agents qui lisent ce SKILL.md et la grille, puis **contre-vérifie toi-même** les duos restants et les auto-votes coupés : au premier tri, les agents en avaient laissé passer.
 
 ## Thèmes proposés par l'utilisateur
 
@@ -150,13 +183,13 @@ Règles de vote, appliquées par le script : solo, scenario, trap et dynamique �
 
 ### Voter pour soi (`!`, `!a`, `!e`)
 
-Par défaut, `enableSelfVote` vaut `true` : se désigner soi-même est un aveu ou de l'autodérision, et ça fait partie du jeu. L'utilisateur trouve incohérente une question où l'on ne peut pas voter pour soi sans raison visible (exemple : « Quel duo finirait par se pécho après une soirée trop arrosée ? » doit rester ouvert à soi). On coupe l'auto-vote seulement pour une de ces trois raisons, à noter dans l'en-tête :
+Par défaut, `enableSelfVote` vaut `true` : se désigner soi-même est un aveu ou de l'autodérision, et ça fait partie du jeu. L'utilisateur trouve incohérente une question où l'on ne peut pas voter pour soi sans raison visible (exemple : « Quel duo finirait par se pécho après une soirée trop arrosée ? » doit rester ouvert à soi). **Sois rigide** : l'utilisateur l'a redemandé après le tri v11, où 171 coupures ont été rouvertes. On coupe l'auto-vote seulement pour une de ces trois raisons, au sens strict, à noter dans l'en-tête. Dans le doute, l'auto-vote reste ouvert.
 
 | marque | raison | pourquoi couper | exemples |
 |---|---|---|---|
 | `!` | **toi** : la question vise celui qui vote | se désigner n'a aucun sens | « Qui *te* dit la vérité… », « Quels deux membres *tu* prendrais en coloc ? », « Qui *nous* manquerait le plus… » |
 | `!a` | **accusation** : on reproche une faute envers ses proches ou le groupe (trahison, mensonge, coup bas, radinerie, hypocrisie, infidélité, égoïsme qui coûte aux autres) | se désigner permettrait d'esquiver : la question existe pour balancer quelqu'un | « Qui est la balance du groupe ? », « Qui pourrait coucher avec l'ex d'un pote ? », « L'addition arrive : qui part aux toilettes pile à ce moment-là ? », la plupart des vannes de `trash` |
-| `!e` | **éloge** : titre flatteur (qualité, talent, réussite) ou bonne action imaginée | se désigner reviendrait à se lancer des fleurs, et si chacun vote pour soi, personne ne gagne | « Qui est le pilier du groupe ? », « Quel duo gagnerait Top Chef ? », « Qui deviendra célèbre ? », « Un pote est à découvert : qui lui prête de l'argent sans poser de questions ? » |
+| `!e` | **éloge**, au sens étroit : loyauté, soutien ou bonne action **envers un pote ou le groupe** | se désigner reviendrait à se lancer des fleurs sur sa valeur d'ami | « Qui est le pilier du groupe ? », « Qui est le coffre-fort du groupe ? », « Un pote est à découvert : qui lui prête de l'argent sans poser de questions ? », « Un membre se blesse : qui le porte sur son dos ? » |
 
 Ne sont **pas** des raisons, l'auto-vote reste ouvert :
 - les gaffes, manies et petits défauts qu'on avoue en riant : « Qui serait le premier à vomir ? », « Qui annule toujours au dernier moment ? », « Qui fait la gueule quand on ne l'invite pas ? » ;
@@ -165,9 +198,15 @@ Ne sont **pas** des raisons, l'auto-vote reste ouvert :
 - les rôles et habitudes qu'on constate, même positifs : « Qui gère les comptes sur Tricount ? », « Qui paye toujours sa tournée ? », « Qui joue toujours le pote sobre qui ramène tout le monde ? » ;
 - les compétences concrètes et les défis : « Qui saurait faire du feu sans briquet ? », « Qui sait faire une vraie mayonnaise maison ? » ;
 - les duos de complicité, de drague ou de couple imaginaire : le votant peut se mettre dedans ;
-- les « meilleurs » parodiques ou absurdes : « Qui ferait le meilleur méchant de film ? », « Qui gagnerait un concours de rots ? ».
+- les « meilleurs » parodiques ou absurdes : « Qui ferait le meilleur méchant de film ? », « Qui gagnerait un concours de rots ? » ;
+- **les talents, l'intelligence et la culture** : « Qui est le meilleur aux jeux de société ? », « Quiz au bar : qui répond à toutes les questions ? », « Qui est l'encyclopédie vivante du groupe ? », « Qui serait le meilleur pour écrire un roman érotique ? » ;
+- **la réussite et les prédictions** : « Qui deviendra célèbre ? », « Qui sera millionnaire avant 40 ans ? », « Qui finira président de la République ? », « Réunion des anciens : qui a le mieux réussi ? » ;
+- **la séduction** : « Qui pécho le plus facilement en boîte ? », « Qui sont les séducteurs de la bande ? » ;
+- **les rôles de leader ou de héros** : « Qui est le leader naturel en cas de crise ? », « Qui serait le héros si notre groupe était un film ? » ;
+- **les duos d'éloge** (« Quel duo gagnerait Top Chef ? », « Quel duo ferait les meilleurs parents ? ») : le votant peut se mettre dans le duo ;
+- dans `trash`, les vannes de tête de turc, sur le physique ou au lit (« Qui a la plus petite bite du groupe ? », « Qui est le pire coup du groupe ? », « le boulet qu'on invite par pitié », « Qui ferait le pire parent du monde ? ») : c'est de l'autodérision, pas une faute envers les proches. L'utilisateur a choisi le cas par cas : seules les vraies accusations (connard, faux-cul, langue de pute, draguer la mère d'un pote) restent coupées.
 
-Le test : si je me désigne, est-ce que j'avoue un truc drôle (garder `true`), est-ce que j'esquive le fait de balancer un pote (`!a`) ou est-ce que je me jette des fleurs (`!e`) ?
+Le test : si je me désigne, est-ce que j'avoue un truc drôle (garder `true`), est-ce que j'esquive le fait de balancer un pote (`!a`) ou est-ce que je me jette des fleurs sur ma loyauté envers les autres (`!e`) ? Se vanter d'un talent, d'une réussite ou de son succès en drague, c'est de l'autodérision : ça reste ouvert.
 
 Les rankings gardent toujours `true` : tout le monde est classé, soi compris (le script refuse `!` sur un `r`). Le script prévient quand `!` est mis sans « te/toi/ton », et signale les questions où l'auto-vote reste ouvert alors qu'elles contiennent un mot d'accusation ou d'éloge (« balance », « trahir », « le meilleur », « pilier »…). Ces avertissements sont des indices à relire, pas des règles : un « meilleur » parodique reste à `true`.
 
@@ -193,7 +232,7 @@ Exemples (mauvais → bon) :
 
 ## 4. Thèmes
 
-Un `id` en snake_case sans accent, un nom FR et un nom EN naturels. Le lot de référence est `questions_v10.json` (ids 1 à 2190, sans complot ; les ids 1441 à 1940 sont les 500 questions à vote multiple, 20 par thème ; les ids 1941 à 2190 sont les 250 questions qui parlent de « toi », 10 par thème ; la v10 reprend la v9 en appliquant les règles d'auto-vote de la section 3). Ses thèmes : soiree, boulot, ecole, mechant, loisirs, et_si, hot (Hot / Spicy), voyage, argent, reseaux, amour, famille, survie, absurde, amitie, futur, bouffe, sport, secrets, nostalgie (Throwback), avenir (What's Next), travail (Jobs : tous les métiers, pas seulement le bureau), illegal (Illégal et dangereux / Living Dangerously), crado (Crado / Gross, 80 questions), trash (Trash / Savage, 80 questions, désactivé par défaut). Le thème complot a été retiré à la demande de l'utilisateur : ne le recrée pas sans qu'il le demande. Réutilise un id existant quand le sujet correspond, plutôt que d'en créer un quasi identique.
+Un `id` en snake_case sans accent, un nom FR et un nom EN naturels. Le lot de référence est `questions_v11.json`, copié dans `questions.json` : 2 282 entrées, dont 2 060 actives et 222 `deprecated`. Les deprecated sont les 130 questions complot et entreprise restaurées (ids 251 à 300 et 1081 à 1200) et les 92 anciennes versions remplacées au tri v11. Les nouvelles versions de ces questions portent les ids 2191 à 2282. La v11 reprend la v10 (ids 1 à 2190 ; les ids 1441 à 1940 sont les 500 questions à vote multiple, 20 par thème ; les ids 1941 à 2190 sont les 250 questions qui parlent de « toi », 10 par thème ; la v10 reprend la v9 en appliquant les règles d'auto-vote de la section 3), triée avec la grille ci-dessus (duos sans lien, auto-vote strict). Ses thèmes : soiree, boulot, ecole, mechant, loisirs, et_si, hot (Hot / Spicy), voyage, argent, reseaux, amour, famille, survie, absurde, amitie, futur, bouffe, sport, secrets, nostalgie (Throwback), avenir (What's Next), travail (Jobs : tous les métiers, pas seulement le bureau), illegal (Illégal et dangereux / Living Dangerously), crado (Crado / Gross, 80 questions), trash (Trash / Savage, 80 questions, désactivé par défaut). Les thèmes complot et entreprise sont retirés (questions en `deprecated`, absents de `question_themes.json`) : ne les recrée pas sans que l'utilisateur le demande. Réutilise un id existant quand le sujet correspond, plutôt que d'en créer un quasi identique.
 
 Dans le fichier de thèmes, `checked` indique si le thème est activé par défaut ; le script le met à `false` pour `hot` et `trash` (`THEMES_OFF_BY_DEFAULT` dans le script) et à `true` pour les autres.
 
@@ -230,7 +269,8 @@ Le script produit des entrées de cette forme, celle lue par `src/builder.py` :
   "enableMultipleVoting": false,
   "voteNumberLimit": 1,
   "canWrite": false,
-  "item_name": { "id": "bonnet_honte", "fr": "Bonnet de la Honte", "en": "Dunce Cap" }
+  "item_name": { "id": "bonnet_honte", "fr": "Bonnet de la Honte", "en": "Dunce Cap" },
+  "deprecated": false
 }
 ```
 
@@ -244,4 +284,5 @@ Avant de rendre le lot, relis les questions et corrige celles où l'un de ces po
 3. On ne peut pas y répondre en votant pour un membre (ou deux pour un duo), ou bien, pour une question à vote multiple, elle ne concerne qu'une seule personne.
 4. L'anglais ne dit pas la même chose, ou sonne comme du français traduit.
 5. La question ressemble trop à une question déjà présente dans le lot ou dans les fichiers existants (même idée reformulée).
-6. L'auto-vote est coupé sans une des trois raisons (toi, accusation, éloge), ou laissé ouvert sur une question qui sert à balancer quelqu'un ou à le flatter.
+6. L'auto-vote est coupé sans une des trois raisons au sens strict (toi, accusation, éloge de loyauté envers un pote), ou laissé ouvert sur une question qui sert à balancer quelqu'un.
+7. C'est un duo alors que les deux n'agissent ni ensemble ni l'un par rapport à l'autre (critère A1 de la grille).

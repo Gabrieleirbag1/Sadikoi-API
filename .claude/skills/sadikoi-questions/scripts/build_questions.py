@@ -55,9 +55,10 @@ ADDRESSES_VOTER_EN = r"\b(you|your|yours|yourself)\b"
 ACCUSATION_HINTS = (r"trahi|balancer? (un|le|les|ses|son)|\bla balance\b|dans (son|leur|ton) dos|faux-cul|hypocrite"
                     r"|radin|connard|manipul|tromper|vipère|langue de pute|sabote|abandonner? un pote|lâcher (le groupe|un pote)"
                     r"|renier|mentir (au|à son)|menti au groupe|sans payer sa|c'est la faute")
-ELOGE_HINTS = (r"\b(le|la|les) meilleure?s?\b|meilleure équipe|fiable|pilier|le mieux|réussi|gagnerait|qui gagne"
-               r"|célèbre|millionnaire|leader|capitaine|chef de la|sans poser de questions|sauve|son calme"
-               r"|sur qui on peut compter|toujours là pour")
+# Éloge au sens strict : loyauté ou bonne action envers un pote. Talent, réussite, séduction et rôles
+# de leader restent ouverts (règle durcie par l'utilisateur au tri v11).
+ELOGE_HINTS = (r"fiable|pilier|coffre-fort|sans poser de questions|sur qui on peut compter|toujours là pour"
+               r"|prête de l'argent|lui avance|à son chevet|prend sa défense|pour le défendre")
 TARGET_MIX = {"solo": .25, "duo": .20, "ranking": .10, "scenario": .15, "trap": .15, "dynamique": .15}
 # Vote multiple (« + ») : enableMultipleVoting true, voteNumberLimit 0 (au moins 1 membre, sans maximum).
 MULTI_TYPES = {"solo", "scenario", "trap", "dynamique"}
@@ -195,6 +196,8 @@ def check(questions, existing):
 
     seen = {}
     for q in existing:
+        if q.get("deprecated"):
+            continue  # une question retirée peut revenir sous une meilleure forme
         for lang in ("fr", "en"):
             seen.setdefault(normalize(q["content"][lang]), f"déjà dans les fichiers existants (id {q['question_id']})")
     for q in questions:
@@ -275,8 +278,10 @@ def main():
 
     for q in questions:
         del q["_where"], q["_no_self"]
+        q["deprecated"] = False  # true = retirée : jamais reposée, mais toujours lisible dans l'historique
     ordered = [{k: q[k] for k in ("question_id", "content", "type", "theme", "enableSelfVote",
-                                   "enableMultipleVoting", "voteNumberLimit", "canWrite", "item_name")}
+                                   "enableMultipleVoting", "voteNumberLimit", "canWrite", "item_name",
+                                   "deprecated")}
                for q in questions]
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(ordered, f, ensure_ascii=False, indent=2)
