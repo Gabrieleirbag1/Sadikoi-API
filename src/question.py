@@ -80,9 +80,16 @@ def is_question_playable(question: dict, member_count: int) -> bool:
     needed = question['voteNumberLimit'] if question['enableMultipleVoting'] and question['voteNumberLimit'] > 0 else 1
     return count_vote_candidates(question['enableSelfVote'], member_count) >= needed
 
+def is_question_deprecated(question: dict) -> bool:
+    """Whether this question was retired: it stays in the pool so groups that got it can still read it
+    in their history, but it is never given again."""
+    return bool(question.get("deprecated"))
+
 def is_question_allowed(question: dict, member_count: int) -> bool:
     """Whether this question can be given to a group of `member_count` members."""
-    return not is_question_type_disabled(question) and is_question_playable(question, member_count)
+    return (not is_question_deprecated(question)
+            and not is_question_type_disabled(question)
+            and is_question_playable(question, member_count))
 
 def chose_random_question(themes: list, member_count: int) -> dict:
     """Choose a random question from the question pool that matches the given themes
